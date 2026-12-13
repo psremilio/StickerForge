@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer white sticker die-cut border -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,26 L74,26 C80.6,26 86,31.4 86,38 L86,62 L62,86 L34,86 C27.4,86 22,80.6 22,74 L22,38 C22,31.4 27.4,26 34,26 Z" />
+    <!-- Vibrant WhatsApp Emerald sticker body -->
+    <path
+        android:fillColor="#25D366"
+        android:pathData="M35.5,30 L72.5,30 C77.2,30 82,34.8 82,39.5 L82,60 L60,82 L35.5,82 C30.8,82 26,77.2 26,72.5 L26,39.5 C26,34.8 30.8,30 35.5,30 Z" />
+    <!-- Peeling bottom-right corner curl -->
+    <path
+        android:fillColor="#0F8B42"
+        android:pathData="M60,82 L60,67 C60,63.1 63.1,60 67,60 L82,60 Z" />
+    <path
+        android:fillColor="#A7FFD0"
+        android:pathData="M61.5,80.5 L61.5,67 C61.5,64 64,61.5 67,61.5 L80.5,61.5 Z" />
+    <!-- Crisp spark / star cutout inside sticker -->
+    <path
+        android:fillColor="#0B141A"
+        android:pathData="M48,39 L51.4,47.6 L60,51 L51.4,54.4 L48,63 L44.6,54.4 L36,51 L44.6,47.6 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M64,37 L65.8,41.2 L70,43 L65.8,44.8 L64,49 L62.2,44.8 L58,43 L62.2,41.2 Z" />
+</vector>

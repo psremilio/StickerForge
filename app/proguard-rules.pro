@@ -1,0 +1,2 @@
+-keep class de.emilio.stickerforge.provider.** { *; }
+-keep class com.google.mlkit.** { *; }
