@@ -386,38 +386,38 @@ fun PackDetailScreen(
                             OutlinedButton(
                                 onClick = onAddFromGallery,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
                             ) {
-                                Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(16.dp), tint = WhatsAppGreen)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Foto", fontSize = 12.sp)
+                                Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(15.dp), tint = WhatsAppGreen)
+                                Spacer(Modifier.width(3.dp))
+                                Text("Fotos", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = onAddFromCamera,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
                             ) {
-                                Icon(Icons.Rounded.CameraAlt, null, Modifier.size(16.dp), tint = TextPrimary)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Kamera", fontSize = 12.sp)
+                                Icon(Icons.Rounded.CameraAlt, null, Modifier.size(15.dp), tint = TextPrimary)
+                                Spacer(Modifier.width(3.dp))
+                                Text("Kamera", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = onAddTextSticker,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
                             ) {
-                                Icon(Icons.Rounded.TextFields, null, Modifier.size(16.dp), tint = StudioAmber)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Text", fontSize = 12.sp)
+                                Icon(Icons.Rounded.TextFields, null, Modifier.size(15.dp), tint = StudioAmber)
+                                Spacer(Modifier.width(3.dp))
+                                Text("Text", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = onAddBatch,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
                             ) {
-                                Icon(Icons.Rounded.Collections, null, Modifier.size(16.dp), tint = Color(0xFF38BDF8))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Stapel", fontSize = 12.sp)
+                                Icon(Icons.Rounded.Collections, null, Modifier.size(15.dp), tint = Color(0xFF38BDF8))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Mehrere", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -426,17 +426,29 @@ fun PackDetailScreen(
 
             if (pack.stickers.isEmpty()) {
                 item(span = { GridItemSpan(3) }) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 36.dp)
+                            .padding(vertical = 28.dp)
                     ) {
                         Text(
-                            "Noch leer – füge oben deinen ersten Sticker hinzu!",
+                            if (pack.animatedStickerPack) {
+                                "Noch leer – füge oben dein erstes Video oder GIF hinzu!"
+                            } else {
+                                "Noch leer – wähle oben ein oder mehrere Bilder gleichzeitig aus!"
+                            },
                             color = TextSecondary,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        if (!pack.animatedStickerPack) {
+                            OutlinedButton(onClick = onAddBatch) {
+                                Icon(Icons.Rounded.Collections, null, Modifier.size(17.dp), tint = Color(0xFF38BDF8))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Mehrere Bilder auf einmal wählen")
+                            }
+                        }
                     }
                 }
             } else {

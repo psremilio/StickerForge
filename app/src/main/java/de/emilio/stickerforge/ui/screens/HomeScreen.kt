@@ -164,7 +164,7 @@ fun HomeScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         StudioQuickActionCard(
                             title = "Foto-Sticker",
-                            subtitle = "KI-Freistellen & Rand",
+                            subtitle = "1 Bild oder mehrere",
                             icon = Icons.Rounded.AutoAwesome,
                             accent = WhatsAppGreen,
                             onClick = onPickPhoto,
@@ -189,8 +189,8 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f)
                         )
                         StudioQuickActionCard(
-                            title = "Stapel (3–30)",
-                            subtitle = "Ganzes Pack auf einmal",
+                            title = "Mehrere Bilder",
+                            subtitle = "Bis zu 30 auf einmal",
                             icon = Icons.Rounded.Collections,
                             accent = Color(0xFF38BDF8),
                             onClick = onBatchImport,

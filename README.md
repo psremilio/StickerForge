@@ -7,7 +7,8 @@ An offline-first, ad-free Android app for creating static, text, and animated Wh
 - **On-device AI background cutout**: Subject segmentation via Google ML Kit (people, pets, products, objects) with a bundled offline selfie segmentation fallback, plus manual shape crops and outlines.
 - **Static sticker editor**: Combine cutout subjects, borders/outlines, text layers, emoji overlays, and freehand doodles with real-time checkerboard transparency preview.
 - **Animated sticker engine**: Turn GIFs, short videos, or static photos (via built-in motion presets) into WhatsApp-compliant animated WebP stickers (`512x512`, `<= 500 KB`, clamped frame timings) using a pure-Kotlin RIFF/VP8X `AnimatedWebpMuxer`.
-- **Text stickers & batch import**: Create typography stickers quickly or turn multiple gallery images into a pack in one flow.
+- **Multi-image selection & batch import**: Pick one or up to 30 gallery images in a single flow (1 photo opens the full editor; 2–30 photos open the batch studio with thumbnail previews, add-more from other folders, per-image AI cutout toggle, shape crop for non-cutout images, custom search emojis, and automatic overflow pack creation beyond WhatsApp's 30-sticker pack limit).
+- **Text stickers**: Create bold typography, bubble, and neon stickers quickly on-device.
 - **Direct WhatsApp & WhatsApp Business export**: Integrates via the official WhatsApp `ContentProvider` (`com.whatsapp.sticker.READ`) and supports direct Android Share intents from Gallery, Photos, Browser, or Telegram.
 - **Portable `.wastickers` backups**: Export and re-import complete sticker packs locally without cloud accounts, ads, or subscriptions.
 

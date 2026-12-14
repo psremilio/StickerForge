@@ -10,10 +10,12 @@ import androidx.lifecycle.viewModelScope
 import de.emilio.stickerforge.BuildConfig
 import de.emilio.stickerforge.data.StickerPackBackup
 import de.emilio.stickerforge.data.StickerRepository
+import de.emilio.stickerforge.engine.BatchImportPlanner
 import de.emilio.stickerforge.engine.BitmapUtils
 import de.emilio.stickerforge.engine.CutoutEngine
 import de.emilio.stickerforge.engine.StickerCompositor
 import de.emilio.stickerforge.engine.StickerRenderSpec
+import de.emilio.stickerforge.model.CutoutShape
 import de.emilio.stickerforge.model.MlKitModelState
 import de.emilio.stickerforge.model.PackValidationResult
 import de.emilio.stickerforge.model.StickerPack
@@ -45,6 +47,23 @@ sealed interface AppRoute {
     ) : AppRoute
     data class TextSticker(val targetPackId: String? = null) : AppRoute
     data class BatchImport(val uris: List<Uri>, val targetPackId: String? = null) : AppRoute
+}
+
+data class BatchImportEntry(
+    val uri: Uri,
+    val autoCutout: Boolean
+)
+
+data class BatchImportSummary(
+    val primaryPackId: String,
+    val overflowPackId: String? = null,
+    val addedPrimary: Int = 0,
+    val addedOverflow: Int = 0,
+    val failedCount: Int = 0,
+    val skippedCount: Int = 0
+) {
+    val destinationPackId: String
+        get() = if (addedPrimary == 0 && overflowPackId != null) overflowPackId else primaryPackId
 }
 
 data class MainUiState(
@@ -108,6 +127,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun replaceRoute(route: AppRoute) {
         _uiState.value = _uiState.value.copy(route = route)
+    }
+
+    fun navigateToPackDetailClean(packId: String) {
+        val current = _uiState.value
+        val cleanedBackStack = current.backStack.dropLastWhile {
+            it is AppRoute.PackDetail && it.packId == packId
+        }
+        _uiState.value = current.copy(
+            route = AppRoute.PackDetail(packId),
+            backStack = cleanedBackStack
+        )
+    }
+
+    fun appendBatchUris(incoming: List<Uri>) {
+        val currentRoute = _uiState.value.route as? AppRoute.BatchImport ?: return
+        if (incoming.isEmpty()) return
+        val result = BatchImportPlanner.mergeSelection(
+            existing = currentRoute.uris.map { it.toString() },
+            incoming = incoming.map { it.toString() },
+            maxItems = BatchImportPlanner.MAX_PACK_STICKERS
+        )
+        val mergedUris = result.merged.map { Uri.parse(it) }
+        _uiState.value = _uiState.value.copy(route = currentRoute.copy(uris = mergedUris))
+        when {
+            result.droppedOverMaxCount > 0 -> showMessage(
+                "${result.addedCount} Bilder hinzugefügt (${result.droppedOverMaxCount} über dem 30er-Limit ausgelassen)"
+            )
+            result.addedCount > 0 && result.duplicateCount > 0 -> showMessage(
+                "${result.addedCount} Bilder hinzugefügt (${result.duplicateCount} bereits ausgewählt)"
+            )
+            result.addedCount == 0 && result.duplicateCount > 0 -> showMessage(
+                "Diese Bilder sind bereits ausgewählt"
+            )
+            result.addedCount > 0 -> showMessage("${result.addedCount} Bilder hinzugefügt")
+        }
+    }
+
+    fun removeBatchUri(uri: Uri) {
+        val currentRoute = _uiState.value.route as? AppRoute.BatchImport ?: return
+        val remaining = currentRoute.uris.filterNot { it == uri }
+        _uiState.value = _uiState.value.copy(route = currentRoute.copy(uris = remaining))
     }
 
     fun navigateBack(): Boolean {
@@ -381,37 +441,84 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runBatchImport(
-        uris: List<Uri>,
+        items: List<BatchImportEntry>,
         packId: String,
-        autoCutout: Boolean,
+        fallbackShape: CutoutShape,
         outlineWidthPx: Float,
         outlineColor: Int,
         dropShadow: Boolean,
+        emojis: List<String>,
+        createOverflowPack: Boolean,
         onProgress: (Int, Int, String) -> Unit,
-        onFinished: (Int) -> Unit
+        onFinished: (BatchImportSummary) -> Unit
     ) {
         viewModelScope.launch(Dispatchers.Default) {
             val ctx = getApplication<Application>()
-            val pack = repository.getPack(packId)
-            val remainingSlots = (30 - (pack?.stickers?.size ?: 0)).coerceAtLeast(0)
-            val toProcess = uris.take(remainingSlots)
-            var successCount = 0
+            val primaryPack = repository.getPack(packId)
+            val allPackNames = repository.loadPacks().map { it.name }.toSet()
+            val primaryPackName = primaryPack?.name ?: "Mein Stapel-Pack"
+            val existingCount = primaryPack?.stickers?.size ?: 0
 
-            toProcess.forEachIndexed { idx, uri ->
-                withContext(Dispatchers.Main) {
-                    onProgress(idx + 1, toProcess.size, "Verarbeite Bild ${idx + 1} von ${toProcess.size}…")
-                }
-                val decoded = BitmapUtils.decodeUriSafely(ctx, uri, maxSide = 900) ?: return@forEachIndexed
-                try {
-                    val subject = if (autoCutout) {
-                        CutoutEngine.autoCutoutSmart(ctx, decoded).bitmap
-                    } else {
-                        decoded
+            val plan = BatchImportPlanner.planPackDistribution(
+                totalItems = items.size,
+                existingStickersInPack = existingCount,
+                maxPerPack = BatchImportPlanner.MAX_PACK_STICKERS,
+                createOverflowPack = createOverflowPack
+            )
+
+            val toProcess = items.take(plan.totalPlannedImports)
+            var overflowPackId: String? = null
+            var overflowPackName: String? = null
+            var addedPrimary = 0
+            var addedOverflow = 0
+            var failedCount = 0
+            val cleanEmojis = emojis.ifEmpty { listOf("😀") }
+
+            toProcess.forEachIndexed { idx, entry ->
+                val useOverflow = idx >= plan.primaryPackCount
+                val targetPackId = if (useOverflow) {
+                    if (overflowPackId == null) {
+                        val nextName = BatchImportPlanner.buildContinuationPackName(primaryPackName, allPackNames)
+                        val created = repository.createPack(
+                            name = nextName,
+                            publisher = primaryPack?.publisher ?: "StickerForge",
+                            animated = false
+                        )
+                        overflowPackId = created.identifier
+                        overflowPackName = created.name
                     }
-                    val rendered = StickerCompositor.render(
+                    overflowPackId!!
+                } else {
+                    packId
+                }
+
+                withContext(Dispatchers.Main) {
+                    val modeText = if (entry.autoCutout) "Freistellen" else "Vorbereiten"
+                    onProgress(idx + 1, toProcess.size, "$modeText ${idx + 1} von ${toProcess.size}…")
+                }
+
+                val decoded = try {
+                    BitmapUtils.decodeUriSafely(ctx, entry.uri, maxSide = 900)
+                } catch (_: Exception) {
+                    null
+                }
+                if (decoded == null) {
+                    failedCount++
+                    return@forEachIndexed
+                }
+
+                var subject: Bitmap = decoded
+                var rendered: Bitmap? = null
+                try {
+                    subject = when {
+                        entry.autoCutout -> CutoutEngine.autoCutoutSmart(ctx, decoded).bitmap
+                        fallbackShape != CutoutShape.NONE -> CutoutEngine.applyShapeCrop(decoded, fallbackShape)
+                        else -> decoded
+                    }
+                    rendered = StickerCompositor.render(
                         StickerRenderSpec(
                             subjectBitmap = subject,
-                            autoTrimBounds = autoCutout,
+                            autoTrimBounds = entry.autoCutout || fallbackShape != CutoutShape.NONE,
                             paddingPx = 18,
                             outlineWidthPx = outlineWidthPx,
                             outlineColor = outlineColor,
@@ -420,19 +527,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                     val webp = BitmapUtils.encodeStaticStickerWebp(rendered)
-                    repository.addSticker(packId, webp, listOf("😀"), isAnimated = false)
-                    rendered.recycle()
-                    if (subject !== decoded) subject.recycle()
-                    decoded.recycle()
-                    successCount++
+                    repository.addSticker(targetPackId, webp, cleanEmojis, isAnimated = false)
+                    if (useOverflow) addedOverflow++ else addedPrimary++
                 } catch (_: Exception) {
+                    failedCount++
+                } finally {
+                    rendered?.let { if (!it.isRecycled) it.recycle() }
+                    if (subject !== decoded && !subject.isRecycled) subject.recycle()
                     if (!decoded.isRecycled) decoded.recycle()
                 }
             }
+
             refreshPacks()
+            val summary = BatchImportSummary(
+                primaryPackId = packId,
+                overflowPackId = overflowPackId,
+                addedPrimary = addedPrimary,
+                addedOverflow = addedOverflow,
+                failedCount = failedCount,
+                skippedCount = plan.skippedCount
+            )
+            val msg = BatchImportPlanner.formatBatchSummary(
+                addedPrimary = addedPrimary,
+                primaryPackName = primaryPackName,
+                addedOverflow = addedOverflow,
+                overflowPackName = overflowPackName,
+                failedCount = failedCount,
+                skippedCount = plan.skippedCount
+            )
             withContext(Dispatchers.Main) {
-                showMessage("$successCount Sticker im Stapel erstellt ✓")
-                onFinished(successCount)
+                showMessage(msg)
+                onFinished(summary)
             }
         }
     }

@@ -24,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
+import de.emilio.stickerforge.engine.BatchImportPlanner
+import de.emilio.stickerforge.engine.PickerRouteDecision
 import de.emilio.stickerforge.ui.AppRoute
 import de.emilio.stickerforge.ui.MainViewModel
 import de.emilio.stickerforge.ui.screens.AnimatedEditorScreen
@@ -43,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private var pendingTrayPackId: String? = null
     private var pendingCameraUri: Uri? = null
     private var pendingAnimatedPickMode: Boolean = false
+    private var pendingForceBatchMode: Boolean = false
 
     private val pickSinglePhoto = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -73,15 +76,38 @@ class MainActivity : ComponentActivity() {
     }
 
     private val pickMultiplePhotos = registerForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(30)
+        ActivityResultContracts.PickMultipleVisualMedia(BatchImportPlanner.MAX_PACK_STICKERS)
+    ) { uris ->
+        val forceBatch = pendingForceBatchMode
+        val targetPackId = pendingTargetPackId
+        pendingForceBatchMode = false
+        val uniqueUris = uris.distinct().take(BatchImportPlanner.MAX_PACK_STICKERS)
+        when (BatchImportPlanner.routePickerSelection(uniqueUris.size, forceBatch = forceBatch)) {
+            PickerRouteDecision.EMPTY -> Unit
+            PickerRouteDecision.SINGLE_EDITOR -> {
+                viewModel.navigateTo(
+                    AppRoute.StaticEditor(
+                        sourceUri = uniqueUris.first(),
+                        targetPackId = targetPackId
+                    )
+                )
+            }
+            PickerRouteDecision.BATCH_IMPORT -> {
+                viewModel.navigateTo(
+                    AppRoute.BatchImport(
+                        uris = uniqueUris,
+                        targetPackId = targetPackId
+                    )
+                )
+            }
+        }
+    }
+
+    private val pickAdditionalBatchPhotos = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(BatchImportPlanner.MAX_PACK_STICKERS)
     ) { uris ->
         if (uris.isNotEmpty()) {
-            viewModel.navigateTo(
-                AppRoute.BatchImport(
-                    uris = uris,
-                    targetPackId = pendingTargetPackId
-                )
-            )
+            viewModel.appendBatchUris(uris)
         }
     }
 
@@ -170,7 +196,8 @@ class MainActivity : ComponentActivity() {
                                         pendingTargetPackId = null
                                         pendingTrayPackId = null
                                         pendingAnimatedPickMode = false
-                                        pickSinglePhoto.launch(
+                                        pendingForceBatchMode = false
+                                        pickMultiplePhotos.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
@@ -183,6 +210,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onBatchImport = {
                                         pendingTargetPackId = null
+                                        pendingForceBatchMode = true
                                         pickMultiplePhotos.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
@@ -232,7 +260,8 @@ class MainActivity : ComponentActivity() {
                                             pendingTargetPackId = pack.identifier
                                             pendingTrayPackId = null
                                             pendingAnimatedPickMode = false
-                                            pickSinglePhoto.launch(
+                                            pendingForceBatchMode = false
+                                            pickMultiplePhotos.launch(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                             )
                                         },
@@ -250,6 +279,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onAddBatch = {
                                             pendingTargetPackId = pack.identifier
+                                            pendingForceBatchMode = true
                                             pickMultiplePhotos.launch(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                             )
@@ -321,7 +351,7 @@ class MainActivity : ComponentActivity() {
                                     onCreatePack = { name, pub, anim -> viewModel.createPack(name, pub, anim, openAfter = false) },
                                     onSave = { packId, webpBytes, emojis, replaceId ->
                                         viewModel.saveStaticSticker(packId, webpBytes, emojis, replaceId) { savedPackId ->
-                                            viewModel.replaceRoute(AppRoute.PackDetail(savedPackId))
+                                            viewModel.navigateToPackDetailClean(savedPackId)
                                         }
                                     },
                                     onToast = { viewModel.showMessage(it) }
@@ -377,18 +407,35 @@ class MainActivity : ComponentActivity() {
                                     initialTargetPackId = route.targetPackId,
                                     staticPacks = state.packs.filter { !it.animatedStickerPack },
                                     onBack = { viewModel.navigateBack() },
+                                    onAddMoreImages = {
+                                        pickAdditionalBatchPhotos.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    onRemoveImage = { uri -> viewModel.removeBatchUri(uri) },
+                                    onOpenSingleInEditor = { uri, packId ->
+                                        viewModel.replaceRoute(
+                                            AppRoute.StaticEditor(
+                                                sourceUri = uri,
+                                                targetPackId = packId
+                                            )
+                                        )
+                                    },
                                     onCreatePack = { name, pub, anim -> viewModel.createPack(name, pub, anim, openAfter = false) },
-                                    onStartBatch = { uris, packId, autoCutout, outlineW, outlineCol, shadow, onProg, _ ->
+                                    onStartBatch = { items, packId, fallbackShape, outlineW, outlineCol, shadow, emojis, createOverflow, onProg, onDone ->
                                         viewModel.runBatchImport(
-                                            uris = uris,
+                                            items = items,
                                             packId = packId,
-                                            autoCutout = autoCutout,
+                                            fallbackShape = fallbackShape,
                                             outlineWidthPx = outlineW,
                                             outlineColor = outlineCol,
                                             dropShadow = shadow,
+                                            emojis = emojis,
+                                            createOverflowPack = createOverflow,
                                             onProgress = onProg,
-                                            onFinished = {
-                                                viewModel.replaceRoute(AppRoute.PackDetail(packId))
+                                            onFinished = { summary ->
+                                                onDone(summary)
+                                                viewModel.navigateToPackDetailClean(summary.destinationPackId)
                                             }
                                         )
                                     }
@@ -454,9 +501,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                val uris = getParcelableUriList(intent, Intent.EXTRA_STREAM)
-                if (uris.isNotEmpty() && type.startsWith("image/")) {
-                    viewModel.navigateTo(AppRoute.BatchImport(uris = uris.take(30)))
+                val streamUris = getParcelableUriList(intent, Intent.EXTRA_STREAM)
+                val clipUris = buildList {
+                    val clip = intent.clipData
+                    if (clip != null) {
+                        for (i in 0 until clip.itemCount) {
+                            clip.getItemAt(i).uri?.let { add(it) }
+                        }
+                    }
+                }
+                val combined = (streamUris + clipUris)
+                    .distinct()
+                    .filter { uri ->
+                        if (type.startsWith("image/")) true
+                        else contentResolver.getType(uri).orEmpty().lowercase().startsWith("image/")
+                    }
+                    .take(BatchImportPlanner.MAX_PACK_STICKERS)
+                if (combined.isNotEmpty()) {
+                    viewModel.navigateTo(AppRoute.BatchImport(uris = combined))
                 }
             }
         }
